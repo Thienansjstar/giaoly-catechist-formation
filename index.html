@@ -1328,14 +1328,41 @@ async function persistRoles(p){
   assertNoError(error, 'Save roles for ' + p.num);
 }
 
+// Diffs, rather than deleting every row and rebuilding it.
+//
+// The old version rebuilt each row from (person_id, training_title) alone,
+// which silently dropped completed_at — so an admin saving ANY person erased
+// that person's training completion dates. 157 of 307 credits carry a date,
+// written by the attendance trigger from the event's date, so this was
+// destroying real records on every save.
+//
+// Diffing fixes that by never touching a row that is staying: the untouched
+// row keeps its completed_at. It also removes the window where a person had
+// no training at all, and writes far fewer audit rows.
+//
+// A newly added title gets a null completed_at, which is correct — it is a
+// hand-entered credit with no event behind it.
 async function persistTraining(p){
   const personId = await findPersonId(p.num, 'Save training for ' + p.num);
-  const { error: delErr } = await supabaseClient.from('person_training').delete().eq('person_id', personId);
-  assertNoError(delErr, 'Clear training for ' + p.num);
-  const rows = (p.catecheticalTraining || []).map(training_title => ({ person_id: personId, training_title }));
-  if(rows.length){
-    const { error: insErr } = await supabaseClient.from('person_training').insert(rows);
-    assertNoError(insErr, 'Save training for ' + p.num);
+  const wanted = [...new Set(p.catecheticalTraining || [])];
+
+  const { data: existing, error: readErr } = await supabaseClient
+    .from('person_training').select('training_title').eq('person_id', personId);
+  assertNoError(readErr, 'Read training for ' + p.num);
+  const have = (existing || []).map(r => r.training_title);
+
+  const toRemove = have.filter(t => !wanted.includes(t));
+  const toAdd    = wanted.filter(t => !have.includes(t));
+
+  if(toRemove.length){
+    const { error } = await supabaseClient.from('person_training')
+      .delete().eq('person_id', personId).in('training_title', toRemove);
+    assertNoError(error, 'Remove training for ' + p.num);
+  }
+  if(toAdd.length){
+    const { error } = await supabaseClient.from('person_training')
+      .insert(toAdd.map(training_title => ({ person_id: personId, training_title })));
+    assertNoError(error, 'Save training for ' + p.num);
   }
 }
 
