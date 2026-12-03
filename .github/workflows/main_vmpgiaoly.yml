@@ -1,7 +1,15 @@
-# Docs for the Azure Web Apps Deploy action: https://github.com/Azure/webapps-deploy
-# More GitHub Actions for Azure: https://github.com/Azure/actions
+# Production deploy. Azure App Service "VMPGiaoLy", serving
+# https://vmpgiaoly-fwd6f0hhb4gferfc.westus3-01.azurewebsites.net
+#
+# This is the only pipeline that serves real users. Three sibling workflows
+# were deleted in Dec 2026: two had never deployed anything (0 successes in 10
+# runs each) and one pointed at an Azure Static Web App that no longer exists.
+#
+# Despite the name, nothing here is PHP. It was a portal-generated scaffold
+# that happened to work because it copied a single HTML file into place. It
+# now builds the Vite app instead.
 
-name: Build and deploy PHP app to Azure Web App - VMPGiaoLy
+name: Build and deploy to Azure Web App - VMPGiaoLy
 
 on:
   push:
@@ -13,55 +21,54 @@ jobs:
   build:
     runs-on: ubuntu-latest
     permissions:
-      contents: read #This is required for actions/checkout
+      contents: read
 
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup PHP
-        uses: shivammathur/setup-php@v2
+      - uses: actions/setup-node@v4
         with:
-          php-version: '8.5'
+          node-version: '22'
+          cache: npm
 
-      - name: Check if composer.json exists
-        id: check_files
-        uses: andstor/file-existence-action@v1
-        with:
-          files: 'composer.json'
+      - run: npm ci
 
-      - name: Run composer install if composer.json exists
-        if: steps.check_files.outputs.files_exists == 'true'
-        run: composer validate --no-check-publish && composer install --prefer-dist --no-progress
+      # Fail here rather than shipping a broken bundle. `npm run build` runs
+      # tsc --noEmit first, so a type error stops the deploy too.
+      - name: Test
+        run: npm test
 
+      - name: Build
+        run: npm run build
 
-      # deploy/ is a build output, not a second source file. Regenerating it
-      # here is what stops it drifting from index.html by hand -- the same step
-      # the Static Web Apps workflow and netlify.toml already run.
-      - name: Stage the publish directory
-        run: |
-          cp index.html deploy/index.html
-          rm -rf deploy/.netlify
-          echo "deploy/index.html regenerated from source ($(wc -c < deploy/index.html) bytes)"
-
-      # Publish deploy/, NOT the repo root. The root ships supabase/migrations --
+      # Publish dist/, NOT the repo root. The root ships supabase/migrations --
       # the schema and every RLS policy -- to anyone who guesses the path, plus
-      # the roster spreadsheets if one is ever committed by mistake.
+      # the roster spreadsheets if one is ever committed by mistake. This rule
+      # predates the Vite build and still applies.
+      - name: Verify the bundle before publishing
+        run: |
+          test -f dist/index.html || { echo "no dist/index.html"; exit 1; }
+          grep -q 'assets/index-.*\.js' dist/index.html \
+            || { echo "page does not reference a bundle"; exit 1; }
+          test -f dist/_headers || { echo "security headers missing from dist/"; exit 1; }
+          echo "dist/ ok ($(du -sh dist | cut -f1))"
+
       - name: Upload artifact for deployment job
         uses: actions/upload-artifact@v4
         with:
-          name: php-app
-          path: deploy
+          name: site
+          path: dist
 
   deploy:
     runs-on: ubuntu-latest
     needs: build
-    
+
     steps:
       - name: Download artifact from build job
         uses: actions/download-artifact@v4
         with:
-          name: php-app
-      
+          name: site
+
       - name: 'Deploy to Azure Web App'
         uses: azure/webapps-deploy@v3
         id: deploy-to-webapp

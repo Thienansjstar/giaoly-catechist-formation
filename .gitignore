@@ -9,7 +9,6 @@
 
 # Netlify local state
 .netlify/
-deploy/.netlify/
 
 # macOS cruft
 .DS_Store

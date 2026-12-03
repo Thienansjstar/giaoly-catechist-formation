@@ -1,15 +1,17 @@
 # Netlify build config.
 #
-# `deploy/` is the publish directory and is GENERATED — the app source of truth
-# is ./index.html at the repo root. The build step copies it so the two can no
-# longer drift apart by hand. Do not edit deploy/index.html directly.
+# Netlify is NOT the canonical host — Azure App Service is, deployed by
+# .github/workflows/main_vmpgiaoly.yml. This site is behind a Netlify team SSO
+# gate and returns 401 to the public. Kept configured so it can serve as a
+# fallback without rediscovering any of this.
 #
-# Publishing `deploy/` rather than the repo root is deliberate: it keeps the
-# roster spreadsheets and supabase/ migrations out of the deployed bundle.
+# Unlike Azure App Service, Netlify honours public/_headers, so a deploy here
+# would actually apply the CSP and the other security headers. See
+# CODE_REVIEW.md.
 
 [build]
-  publish = "deploy"
-  command = "cp index.html deploy/index.html"
+  publish = "dist"
+  command = "npm ci && npm run build"
 
-# Security + cache headers live in deploy/_headers rather than here, so they
-# apply to CLI and drag-and-drop deploys too, not only git-triggered builds.
+[build.environment]
+  NODE_VERSION = "22"
