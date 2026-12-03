@@ -1,0 +1,33 @@
+# Netlify header syntax. Copied verbatim into dist/ by Vite.
+#
+# NOTE: Azure App Service, the canonical host, does NOT read this file — it
+# serves static files through nginx and applies no custom headers at all. This
+# is live only if the site is served from Netlify. See CODE_REVIEW.md.
+#
+# script-src lost 'unsafe-inline' and the jsDelivr CDN when the app moved to a
+# bundler. The old single-file page had ~1,800 lines of inline JavaScript and
+# pulled the Supabase SDK from a CDN, so neither could be dropped; now the only
+# script is a hashed module served from this origin. That is the concrete
+# security dividend of adding a build step.
+#
+# style-src keeps 'unsafe-inline' because React writes inline style attributes.
+# Removing it needs those converted to classes — worth doing, not urgent.
+
+/*
+  Content-Security-Policy: default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; connect-src 'self' https://lrrmasbimmzfgkbqvsae.supabase.co
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), interest-cohort=()
+  Cross-Origin-Opener-Policy: same-origin
+
+# Filenames are content-hashed, so these can never go stale.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/index.html
+  Cache-Control: public, max-age=0, must-revalidate
+
+/
+  Cache-Control: public, max-age=0, must-revalidate

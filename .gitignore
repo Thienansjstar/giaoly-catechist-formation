@@ -9,8 +9,18 @@
 
 # Netlify local state
 .netlify/
-deploy/.netlify/
 
 # macOS cruft
 .DS_Store
 **/.DS_Store
+
+# Build tooling
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Internal code review. Documents exploit specifics and still-open findings;
+# this repo is public. Keep it local, or redact before publishing deliberately
+# with `git add -f`.
+CODE_REVIEW.md
