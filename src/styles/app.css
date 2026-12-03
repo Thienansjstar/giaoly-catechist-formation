@@ -742,3 +742,21 @@
   }
   .boot-fallback h1{font-family:'Playfair Display',serif;font-weight:600;}
   .boot-fallback p{color:var(--navy-70);line-height:1.6;}
+
+  /* Sortable column headers are buttons so they are keyboard reachable; the
+     original bound click straight to the <th>, which no keyboard user could
+     reach. The button carries no styling of its own. */
+  table.roster-table thead th button{
+    all:unset;display:flex;align-items:center;gap:4px;width:100%;cursor:pointer;
+  }
+  table.roster-table thead th button:focus-visible{
+    outline:2px solid var(--gold);outline-offset:2px;
+  }
+
+  /* Inline actions that read as links but are buttons, because they perform
+     an action rather than navigate. The original used <a href="#"> with
+     preventDefault, which announces as a link to screen readers. */
+  .link-btn{
+    all:unset;cursor:pointer;color:var(--maroon);text-decoration:underline;
+  }
+  .link-btn:focus-visible{outline:2px solid var(--gold);outline-offset:2px;}
