@@ -734,3 +734,11 @@
     .stage-head{flex-direction:column;}
     .tabs{gap:22px;}
   }
+
+  /* Shown only until React mounts; see the comment in index.html. */
+  .boot-fallback{
+    max-width:560px;margin:14vh auto;padding:0 32px;text-align:center;
+    font-family:'Inter',sans-serif;color:var(--navy);
+  }
+  .boot-fallback h1{font-family:'Playfair Display',serif;font-weight:600;}
+  .boot-fallback p{color:var(--navy-70);line-height:1.6;}

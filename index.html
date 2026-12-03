@@ -12,7 +12,23 @@
     />
   </head>
   <body>
-    <div id="root"></div>
+    <!--
+      The fallback below is what a visitor sees if the bundle never loads — a
+      network filter, a failed deploy, JavaScript turned off. React replaces it
+      on mount. The old single-file app had a banner for its blocked-CDN case;
+      bundling the SDK removed that failure mode but introduced this one, where
+      nothing at all runs. Static markup is the only thing that can cover it.
+    -->
+    <div id="root">
+      <div class="boot-fallback">
+        <h1>Forming Minds &amp; Hearts To Serve</h1>
+        <p>
+          This page could not finish loading. Check your connection and reload.
+          If it keeps happening, the site may be blocked by a network filter.
+        </p>
+        <noscript><p>This page needs JavaScript enabled.</p></noscript>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
