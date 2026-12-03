@@ -1,0 +1,55 @@
+# Typecheck, lint, test and build on every push and pull request.
+#
+# This repo had no CI gate at all until now — the only workflows were deploys,
+# two of which failed on every push for months without anyone noticing,
+# because nothing distinguished "the build is broken" from "that workflow is
+# always red".
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      # The roster is the whole point of the page; a build that cannot produce
+      # it is not worth deploying. Catches an index.html that lost its script
+      # tag, or an empty bundle.
+      - name: Sanity-check the bundle
+        run: |
+          test -f dist/index.html || { echo "no dist/index.html"; exit 1; }
+          grep -q 'assets/index-.*\.js' dist/index.html || { echo "page does not reference a bundle"; exit 1; }
+          test "$(find dist/assets -name '*.js' -size +50k | wc -l)" -ge 1 \
+            || { echo "bundle is suspiciously small"; exit 1; }
+          echo "dist/ looks sane ($(du -sh dist | cut -f1))"
