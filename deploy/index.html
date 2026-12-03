@@ -616,6 +616,8 @@
     font-size:14px;color:var(--navy-70);cursor:pointer;
   }
   .role-checkbox input{accent-color:var(--maroon);width:15px;height:15px;}
+  /* An admin role a Class Coordinator may see but not change. */
+  .role-checkbox-locked{opacity:0.55;cursor:not-allowed;}
   .se-badge{
     display:inline-block;
     font-family:'Inter',sans-serif;font-weight:700;font-size:11px;
@@ -974,16 +976,26 @@ async function refreshAuthState(){
   await setCurrentCoordinator(data && data.session);
 }
 
-supabaseClient.auth.onAuthStateChange(async (event, session) => {
-  await setCurrentCoordinator(session);
-  if(typeof renderStage === 'function' && PEOPLE.length) renderStage();
-  const dirOverlay = document.getElementById('directoryModalOverlay');
-  if(dirOverlay && dirOverlay.classList.contains('open')) renderDirectoryModal();
-  if(event === 'PASSWORD_RECOVERY'){
-    renderAuthModal('newPassword');
-    document.getElementById('authModalOverlay').classList.add('open');
-  }
-});
+// Guarded, because supabaseClient is null whenever the SDK is blocked by a
+// network filter, fails its integrity check, or just doesn't arrive. This
+// subscription is the one place that touched it at top level, and an
+// unguarded call threw a TypeError here as the script ran — which aborted
+// every statement below it, so init() was never reached and the fatal-error
+// banner it exists to show never appeared. The visitor got a page with
+// placeholder text and no roster, and no explanation. Everything else that
+// touches supabaseClient sits inside a function that init() gates.
+if(supabaseClient){
+  supabaseClient.auth.onAuthStateChange(async (event, session) => {
+    await setCurrentCoordinator(session);
+    if(typeof renderStage === 'function' && PEOPLE.length) renderStage();
+    const dirOverlay = document.getElementById('directoryModalOverlay');
+    if(dirOverlay && dirOverlay.classList.contains('open')) renderDirectoryModal();
+    if(event === 'PASSWORD_RECOVERY'){
+      renderAuthModal('newPassword');
+      document.getElementById('authModalOverlay').classList.add('open');
+    }
+  });
+}
 
 function openAuthModal(mode){
   renderAuthModal(mode || 'signin');
@@ -1185,6 +1197,10 @@ const personModalContent = document.getElementById('personModalContent');
 const personModalClose = document.getElementById('personModalClose');
 
 const ALL_ROLE_OPTIONS = ['Assistant Catechist','Catechist','Class Coordinator','Program Coordinator','Catechist Mentor','Administrative Volunteer','Tech Admin'];
+// Roles that confer edit rights over other people. Granting or removing one
+// requires unrestricted access. Keep this in step with the `privileged` array
+// in set_person_roles() — migration 20261123103644.
+const PRIVILEGED_ROLE_OPTIONS = ['Class Coordinator','Program Coordinator','Tech Admin'];
 
 let modalPersonNum = null;
 let modalMode = 'view'; // 'view' | 'edit'
@@ -1295,15 +1311,21 @@ async function persistClasses(p){
   }
 }
 
+// person_roles has no write policy any more: set_person_roles() is the only
+// way in. It diffs the requested set against the current one and refuses to
+// grant or remove a privileged role unless the caller has unrestricted
+// access — which is what stops a Class Coordinator promoting themselves to
+// Tech Admin. Because it diffs, re-sending a role the person already holds is
+// not a change and needs no privilege, so an ordinary save of someone who
+// happens to be an admin still works. One round trip instead of three, and
+// atomic: no window where the person has no roles at all.
 async function persistRoles(p){
-  const personId = await findPersonId(p.num, 'Save roles for ' + p.num);
-  const { error: delErr } = await supabaseClient.from('person_roles').delete().eq('person_id', personId);
-  assertNoError(delErr, 'Clear roles for ' + p.num);
-  const rows = (p.roles || []).map(r => ROLE_SLUGS[r]).filter(Boolean).map(role_id => ({ person_id: personId, role_id }));
-  if(rows.length){
-    const { error: insErr } = await supabaseClient.from('person_roles').insert(rows);
-    assertNoError(insErr, 'Save roles for ' + p.num);
-  }
+  const roleIds = (p.roles || []).map(r => ROLE_SLUGS[r]).filter(Boolean);
+  const { error } = await supabaseClient.rpc('set_person_roles', {
+    target_person_id: p.id,
+    role_ids: roleIds,
+  });
+  assertNoError(error, 'Save roles for ' + p.num);
 }
 
 async function persistTraining(p){
@@ -1562,13 +1584,27 @@ function fieldEditorInner(target){
     `;
   }
   if(target === 'giaoLyRole'){
+    // Mirrors set_person_roles(): a Class Coordinator can't add or remove an
+    // admin role, so those boxes render disabled rather than hidden — the role
+    // is still a fact about the person, and hiding it would make the list look
+    // wrong. A disabled-but-checked box still matches :checked in
+    // querySelectorAll, so the save re-sends it unchanged and the database's
+    // diff sees no change. The database is the boundary; this only avoids a
+    // save that is certain to fail.
+    const canGrantAdmin = !!(currentCoordinator && currentCoordinator.unrestricted);
     return `
       <div class="role-checkbox-list">
-        ${ALL_ROLE_OPTIONS.map(r => `
-          <label class="role-checkbox">
-            <input type="checkbox" value="${r}" ${draft.giaoLyRole.includes(r) ? 'checked' : ''}> ${r}
-          </label>`).join('')}
+        ${ALL_ROLE_OPTIONS.map(r => {
+          const locked = !canGrantAdmin && PRIVILEGED_ROLE_OPTIONS.includes(r);
+          return `
+          <label class="role-checkbox${locked ? ' role-checkbox-locked' : ''}"${
+            locked ? ' title="Only a Program Coordinator or Tech Admin can change this role"' : ''}>
+            <input type="checkbox" value="${escapeAttr(r)}" ${
+              draft.giaoLyRole.includes(r) ? 'checked' : ''}${locked ? ' disabled' : ''}> ${escapeHtml(r)}
+          </label>`;
+        }).join('')}
       </div>
+      ${canGrantAdmin ? '' : `<p class="edit-note" style="margin:6px 0 0;font-size:12px;">Coordinator and Admin roles can only be changed by a Program Coordinator or Tech Admin.</p>`}
     `;
   }
   return '';
@@ -1667,6 +1703,7 @@ function renderPersonModal(){
       // whatever's rendered from it) showing changes that were never
       // persisted to the database.
       const pending = {
+        id: p.id,
         num: p.num,
         catecheticalTraining: withStandards(draft.training, p),
         classes: draft.classes.slice(),
@@ -2168,9 +2205,20 @@ document.getElementById('eventModalOverlay').addEventListener('click', (e) => {
 });
 
 // ---------------- ALL-CATECHISTS DIRECTORY (add / delete, Tech Admin only) ----------------
-// Adding and removing people is gated to Tech Admin in the UI; the database
-// gates it too (can_edit_person -> has_unrestricted_access), so a hidden
+// Adding and removing people is gated to Tech Admin in the UI. The database
+// gates both on has_unrestricted_access() — Program Coordinator or Tech Admin
+// — via the per-action policies in migration 20261203030539, so a hidden
 // button is a convenience, not the security boundary.
+//
+// Deliberately stricter here than in the database: a Program Coordinator
+// passes the policy but is not offered the button, because deleting a person
+// cascades to their classes, roles, training and event attendance. If that
+// ever needs to change, widen isTechAdmin() below rather than the policy.
+//
+// This comment used to claim the database check was can_edit_person ->
+// has_unrestricted_access. It was not: the people policy was a single `for
+// all` using can_edit_person(id), which let any Class Coordinator delete
+// anyone in their class over the REST API. Fixed in 20261203030539.
 let directoryQuery = '';
 let directoryPendingDeleteId = null; // person.id whose confirm row is showing
 
@@ -2210,9 +2258,12 @@ async function createPerson(fields){
     }
     const roleIds = fields.roles.map(r => ROLE_SLUGS[r]).filter(Boolean);
     if(roleIds.length){
-      const { error: roleErr } = await supabaseClient
-        .from('person_roles')
-        .insert(roleIds.map(role_id => ({ person_id: personId, role_id })));
+      // Same gate as an edit. Only a Tech Admin reaches this form, so the
+      // privileged-role check passes — but it is the database that decides.
+      const { error: roleErr } = await supabaseClient.rpc('set_person_roles', {
+        target_person_id: personId,
+        role_ids: roleIds,
+      });
       assertNoError(roleErr, 'Add roles');
     }
     if(fields.training.length){
@@ -2635,6 +2686,11 @@ function selectTab(key){
 (async function init(){
   if(!supabaseClient){
     showFatalError('Could not load a required script. Check your connection, then reload. If this persists, the site may be blocked by a network filter.');
+    // Log In opens a modal whose every button needs the SDK, so it would fail
+    // on submit with nothing useful to say. Take it away rather than offer a
+    // dead end; the banner above already explains why.
+    const loginBtn = document.getElementById('coordinatorLoginBtn');
+    if(loginBtn) loginBtn.style.display = 'none';
     renderStage(); // static formation content still renders without data
     return;
   }
