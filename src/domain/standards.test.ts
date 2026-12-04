@@ -1,12 +1,8 @@
 import { hasStandards, STANDARDS_TITLE, withoutStandards, withStandards } from './standards.ts';
 import { canEdit, isUnrestricted, PRIVILEGED_ROLE_OPTIONS, toRoleIds } from './roles.ts';
-import type { Coordinator, Person } from './types.ts';
+import { makeCoordinator, makePerson } from '../test/fixtures.ts';
 
-const person = (over: Partial<Person> = {}): Person => ({
-  id: 'p1', legacyNum: 1, firstName: 'An', middleName: null, lastName: 'Tran',
-  fullName: 'An Tran', roles: [], classes: [], training: [],
-  safeEnvironment: false, yearsExperience: null, ...over,
-});
+const person = makePerson;
 
 describe('Standards of Conduct', () => {
   it('is kept out of every training list, or it would show twice', () => {
@@ -48,10 +44,7 @@ describe('role gating', () => {
 });
 
 describe('canEdit', () => {
-  const coord = (over: Partial<Coordinator> = {}): Coordinator => ({
-    authUserId: 'a', email: 'c@example.test', personId: 'p9',
-    classes: ['Lop 7'], roles: ['Class Coordinator'], unrestricted: false, ...over,
-  });
+  const coord = makeCoordinator;
 
   it('is false when signed out', () => {
     expect(canEdit(null, person({ classes: ['Lop 7'] }))).toBe(false);

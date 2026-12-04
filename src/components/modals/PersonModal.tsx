@@ -69,6 +69,9 @@ export function PersonModal({
           classes,
           safeEnvironment: safeEnv,
           roles,
+          // The version this record was loaded with. If someone else saved in
+          // the meantime the database refuses rather than overwriting them.
+          expectedUpdatedAt: person.updatedAt,
           // Training is editable only by Program Coordinators / Tech Admins —
           // it is meant to flow from Events attendance. Sending it for anyone
           // else would just fail on RLS and abort an otherwise good save.
@@ -273,7 +276,9 @@ export function PersonModal({
 
       {error && (
         <p className="edit-error">
-          Save failed: {error} Your changes were NOT saved — staying in edit mode so you can retry.
+          {/changed this record while you were editing/i.test(error)
+            ? 'Someone else changed this record while you had it open. Your changes were NOT saved. Close this and reopen it to see their version, then make your change again.'
+            : `Save failed: ${error} Your changes were NOT saved — staying in edit mode so you can retry.`}
         </p>
       )}
 

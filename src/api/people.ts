@@ -2,11 +2,12 @@ import { supabase } from '../lib/supabase.ts';
 import { assertAffectedRows, assertNoError, PersistError } from '../lib/errors.ts';
 import { naturalCompare } from '../lib/sort.ts';
 import { setPersonRoles } from './roles.ts';
+import { toRoleIds } from '../domain/roles.ts';
 import type { Person } from '../domain/types.ts';
 
 /** The exact column list the roster page is allowed to read while signed out. */
 const PERSON_SELECT =
-  'id, legacy_num, first_name, middle_name, last_name, safe_environment, years_experience, ' +
+  'id, legacy_num, first_name, middle_name, last_name, safe_environment, years_experience, updated_at, ' +
   'person_roles(roles(name)), person_training(training_title), class_assignments(class)';
 
 type PersonQueryRow = {
@@ -17,6 +18,7 @@ type PersonQueryRow = {
   last_name: string;
   safe_environment: boolean;
   years_experience: string | null;
+  updated_at: string;
   person_roles: Array<{ roles: { name: string } | null }> | null;
   person_training: Array<{ training_title: string }> | null;
   class_assignments: Array<{ class: string }> | null;
@@ -38,6 +40,7 @@ function toPerson(row: PersonQueryRow): Person {
     training: (row.person_training ?? []).map((t) => t.training_title),
     safeEnvironment: row.safe_environment,
     yearsExperience: row.years_experience,
+    updatedAt: row.updated_at,
   };
 }
 
@@ -145,24 +148,36 @@ export interface PersonEdits {
   roles: readonly string[];
   /** Omitted when the editor may not change training. */
   training?: readonly string[] | undefined;
+  /**
+   * The `updatedAt` the record was loaded with. The database refuses the
+   * save if it has moved on. Pass null only for a deliberate overwrite.
+   */
+  expectedUpdatedAt: string | null;
 }
 
 /**
- * Applies every field of a person edit.
+ * Applies every field of a person edit, atomically.
  *
- * Classes go first: if this save is what brings someone into the coordinator's
- * class for the first time, `can_edit_person()` needs that row to exist before
- * the other writes — which RLS gates on already sharing a class — are tried.
+ * This was four sequential round trips -- classes, safe environment, roles,
+ * training -- and a failure part-way left the earlier ones applied while
+ * telling the user nothing had saved. That happened in production. It is now
+ * one transactional call that also checks the record has not moved on since
+ * it was loaded.
  *
- * These are still separate round trips, so a failure part-way leaves earlier
- * writes applied. Collapsing them into one transactional RPC, the way
- * `set_person_roles` already is, is the remaining piece of that finding.
+ * Returns the new version stamp, so a second save in the same sitting does
+ * not have to refetch first.
  */
-export async function savePerson(personId: string, edits: PersonEdits): Promise<void> {
-  await setClasses(personId, edits.classes);
-  await updateSafeEnvironment(personId, edits.safeEnvironment);
-  await setPersonRoles(personId, edits.roles);
-  if (edits.training) await setTraining(personId, edits.training);
+export async function savePerson(personId: string, edits: PersonEdits): Promise<string> {
+  const { data, error } = await supabase.rpc('save_person', {
+    target_person_id: personId,
+    expected_updated_at: edits.expectedUpdatedAt,
+    p_classes: [...edits.classes],
+    p_safe_environment: edits.safeEnvironment,
+    p_role_ids: toRoleIds(edits.roles),
+    p_training: edits.training ? [...edits.training] : null,
+  });
+  assertNoError(error, 'Save');
+  return data as unknown as string;
 }
 
 /* ------------------------------------------------------- create and delete */
@@ -178,32 +193,13 @@ export interface NewPersonFields {
   training: readonly string[];
 }
 
-/**
- * Next free spreadsheet row number.
- *
- * Read from the database rather than from whatever the browser has in memory,
- * which is what the original did. Still racy — two admins adding at the same
- * moment can pick the same number and one will hit the unique constraint. The
- * real fix is an identity column or a sequence; until then the constraint
- * turns the race into a clean error rather than a duplicate.
- */
-async function nextLegacyNum(): Promise<number> {
-  const { data, error } = await supabase
-    .from('people')
-    .select('legacy_num')
-    .order('legacy_num', { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  assertNoError(error, 'Find the next roster number');
-  return (data?.legacy_num ?? 0) + 1;
-}
-
 export async function createPerson(fields: NewPersonFields): Promise<string> {
-  const legacyNum = await nextLegacyNum();
+  // legacy_num is assigned by a sequence (migration 20261204070539). The
+  // client used to compute max + 1, which raced between two admins adding at
+  // the same moment.
   const { data, error } = await supabase
     .from('people')
     .insert({
-      legacy_num: legacyNum,
       first_name: fields.firstName,
       middle_name: fields.middleName,
       last_name: fields.lastName,

@@ -28,19 +28,13 @@ vi.mock('../../hooks/queries.ts', () => ({
 
 const { PersonModal } = await import('./PersonModal.tsx');
 const { STANDARDS_TITLE } = await import('../../domain/standards.ts');
+import { makeCoordinator, makePerson } from '../../test/fixtures.ts';
 import type { Coordinator, Person } from '../../domain/types.ts';
 
-const person = (over: Partial<Person> = {}): Person => ({
-  id: 'p1', legacyNum: 1, firstName: 'An', middleName: null, lastName: 'Tran',
-  fullName: 'An Tran', roles: ['Catechist'], classes: ['Lop 7'],
-  training: ['Lesson Planning', STANDARDS_TITLE],
-  safeEnvironment: false, yearsExperience: '2', ...over,
-});
-
-const coordinator = (over: Partial<Coordinator> = {}): Coordinator => ({
-  authUserId: 'a1', email: 'coord@example.test', personId: 'p9',
-  classes: ['Lop 7'], roles: ['Class Coordinator'], unrestricted: false, ...over,
-});
+const person = (over: Partial<Person> = {}) =>
+  makePerson({ classes: ['Lop 7'], training: ['Lesson Planning', STANDARDS_TITLE],
+               yearsExperience: '2', ...over });
+const coordinator = makeCoordinator;
 
 function show(p: Person, c: Coordinator | null) {
   return render(
@@ -113,6 +107,21 @@ describe('PersonModal role gating', () => {
       expect(box(r)).toBeEnabled();
     }
     expect(screen.queryByText(/only be changed by a Program Coordinator/i)).toBeNull();
+  });
+});
+
+describe('PersonModal concurrency', () => {
+  it('sends the version the record was loaded with', async () => {
+    const user = userEvent.setup();
+    show(person({ updatedAt: '2026-05-05T12:00:00Z' }), coordinator());
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+
+    // Without this the database cannot tell a fresh edit from one made
+    // against a copy someone else has since overwritten.
+    expect((h.saved[0] as { edits: { expectedUpdatedAt: string } }).edits.expectedUpdatedAt).toBe(
+      '2026-05-05T12:00:00Z',
+    );
   });
 });
 

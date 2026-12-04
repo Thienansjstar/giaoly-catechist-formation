@@ -26,6 +26,12 @@ export interface Person {
   safeEnvironment: boolean;
   /** Free text — the import holds values like '2' and '>4'. */
   yearsExperience: string | null;
+  /**
+   * Optimistic-concurrency token. Send it back with a save; if the record
+   * moved on in the meantime the database refuses rather than clobbering
+   * someone else's edit.
+   */
+  updatedAt: string;
 }
 
 /** A training session people can be marked as having attended. */

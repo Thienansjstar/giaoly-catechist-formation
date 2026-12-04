@@ -164,55 +164,14 @@ export type Database = {
         ];
       };
       /**
-       * Only `id` and `name` are read by the app. The jsonb content columns
-       * (responsibilities, knowing, serving, habits) and the text columns
-       * (tenure, learn, retreat, stage, short_label) hold a second, drifted
-       * copy of the formation framework that nothing reads — the live copy is
-       * `src/data/framework.ts`. Scheduled for removal; see CODE_REVIEW.md.
+       * Content columns were dropped in 20261204070539: they held a second,
+       * drifted copy of the formation framework that nothing read. The live
+       * copy is src/data/framework.json.
        */
       roles: {
-        Row: {
-          habits: NonNullable<Json>;
-          id: string;
-          knowing: NonNullable<Json>;
-          learn: string | null;
-          name: string;
-          responsibilities: NonNullable<Json>;
-          retreat: string | null;
-          serving: NonNullable<Json>;
-          short_label: string | null;
-          sort_order: number;
-          stage: string | null;
-          tenure: string | null;
-        };
-        Insert: {
-          habits?: NonNullable<Json>;
-          id: string;
-          knowing?: NonNullable<Json>;
-          learn?: string | null;
-          name: string;
-          responsibilities?: NonNullable<Json>;
-          retreat?: string | null;
-          serving?: NonNullable<Json>;
-          short_label?: string | null;
-          sort_order?: number;
-          stage?: string | null;
-          tenure?: string | null;
-        };
-        Update: {
-          habits?: NonNullable<Json>;
-          id?: string;
-          knowing?: NonNullable<Json>;
-          learn?: string | null;
-          name?: string;
-          responsibilities?: NonNullable<Json>;
-          retreat?: string | null;
-          serving?: NonNullable<Json>;
-          short_label?: string | null;
-          sort_order?: number;
-          stage?: string | null;
-          tenure?: string | null;
-        };
+        Row: { id: string; name: string; sort_order: number };
+        Insert: { id: string; name: string; sort_order?: number };
+        Update: { id?: string; name?: string; sort_order?: number };
         Relationships: [];
       };
       training_attendance: {
@@ -305,6 +264,24 @@ export type Database = {
       set_person_roles: {
         Args: { role_ids: string[]; target_person_id: string };
         Returns: undefined;
+      };
+      /** The signed-in user's roster row id, or null. Migration 20261204070918. */
+      current_person_id: { Args: Record<PropertyKey, never>; Returns: string | null };
+      /**
+       * Applies a whole person edit in one transaction, refusing the save if
+       * `expected_updated_at` no longer matches. Returns the new version
+       * stamp. Migration 20261204070918.
+       */
+      save_person: {
+        Args: {
+          target_person_id: string;
+          expected_updated_at: string | null;
+          p_classes: string[];
+          p_safe_environment: boolean;
+          p_role_ids: string[];
+          p_training?: string[] | null;
+        };
+        Returns: string;
       };
     };
     Enums: Record<never, never>;

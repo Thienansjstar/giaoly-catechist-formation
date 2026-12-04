@@ -3,13 +3,9 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RosterTable } from './RosterTable.tsx';
 import { STANDARDS_TITLE } from '../domain/standards.ts';
-import type { Person } from '../domain/types.ts';
+import { makePerson } from '../test/fixtures.ts';
 
-const p = (over: Partial<Person>): Person => ({
-  id: over.id ?? 'x', legacyNum: 1, firstName: 'A', middleName: null, lastName: 'B',
-  fullName: 'A B', roles: ['Catechist'], classes: [], training: [],
-  safeEnvironment: false, yearsExperience: null, ...over,
-});
+const p = makePerson;
 
 const people = [
   p({ id: '1', fullName: 'Chau Nguyen', classes: ['Lop 10'], training: ['Co-Teaching'] }),

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
 import { Hero } from './components/Hero.tsx';
 import { FormationPath } from './components/FormationPath.tsx';
@@ -13,11 +13,23 @@ import {
 } from './components/panels/FormationPanels.tsx';
 import { RosterPanel } from './components/RosterTable.tsx';
 import { EventsPanel } from './components/EventsPanel.tsx';
-import { PersonModal } from './components/modals/PersonModal.tsx';
-import { AuthModal, type AuthMode } from './components/modals/AuthModal.tsx';
-import { ConfirmDeleteEvent, EventModal } from './components/modals/EventModal.tsx';
-import { DirectoryModal } from './components/modals/DirectoryModal.tsx';
-import { AddPersonModal } from './components/modals/AddPersonModal.tsx';
+// Lazy, because none of the five is needed to paint the page -- they only
+// appear once something is clicked. Together they are a large slice of the
+// bundle, and most visitors read the formation content and never open one.
+const PersonModal = lazy(() =>
+  import('./components/modals/PersonModal.tsx').then((m) => ({ default: m.PersonModal })));
+const AuthModal = lazy(() =>
+  import('./components/modals/AuthModal.tsx').then((m) => ({ default: m.AuthModal })));
+const EventModal = lazy(() =>
+  import('./components/modals/EventModal.tsx').then((m) => ({ default: m.EventModal })));
+const ConfirmDeleteEvent = lazy(() =>
+  import('./components/modals/EventModal.tsx').then((m) => ({ default: m.ConfirmDeleteEvent })));
+const DirectoryModal = lazy(() =>
+  import('./components/modals/DirectoryModal.tsx').then((m) => ({ default: m.DirectoryModal })));
+const AddPersonModal = lazy(() =>
+  import('./components/modals/AddPersonModal.tsx').then((m) => ({ default: m.AddPersonModal })));
+
+import type { AuthMode } from './components/modals/AuthModal.tsx';
 
 import { FRAMEWORK, frameworkFor } from './data/framework.ts';
 import { isTechAdmin as checkTechAdmin } from './domain/roles.ts';
@@ -175,6 +187,10 @@ export function App() {
       </StageCard>
       <Footer />
 
+      {/* No fallback: a modal chunk loads in milliseconds on any connection
+          that already fetched the page, and a flash of spinner behind the
+          overlay is worse than nothing. */}
+      <Suspense fallback={null}>
       {directoryOpen && (
         <DirectoryModal
           people={allPeople}
@@ -242,6 +258,7 @@ export function App() {
           onToast={showToast}
         />
       )}
+      </Suspense>
 
       <Toast message={toast} />
     </>

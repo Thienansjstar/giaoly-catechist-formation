@@ -2,13 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { rosterCsvRows } from './rosterCsv.ts';
 import { toCsv } from './csv.ts';
 import { STANDARDS_TITLE } from '../domain/standards.ts';
-import type { Person } from '../domain/types.ts';
+import { makePerson } from '../test/fixtures.ts';
 
-const p = (over: Partial<Person>): Person => ({
-  id: 'x', legacyNum: 1, firstName: 'A', middleName: null, lastName: 'B', fullName: 'A B',
-  roles: ['Catechist'], classes: [], training: [], safeEnvironment: false,
-  yearsExperience: null, ...over,
-});
+const p = makePerson;
 
 describe('rosterCsvRows', () => {
   const people = [
