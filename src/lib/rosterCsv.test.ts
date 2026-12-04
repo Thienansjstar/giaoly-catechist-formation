@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { downloadCsv } from './csv.ts';
 import { rosterCsvRows } from './rosterCsv.ts';
 import { toCsv } from './csv.ts';
 import { STANDARDS_TITLE } from '../domain/standards.ts';
@@ -40,5 +41,31 @@ describe('rosterCsvRows', () => {
   it('escapes a name that would otherwise execute as a formula', () => {
     const csv = toCsv(rosterCsvRows([p({ fullName: '=cmd|calc' })], []));
     expect(csv).toContain("'=cmd|calc");
+  });
+});
+
+describe('downloadCsv', () => {
+  it('prepends a UTF-8 BOM, which is what stops Excel mangling Vietnamese names', async () => {
+    // Verified here rather than in the browser: reading a Blob's raw bytes
+    // from page script is blocked, and Blob.text() strips a leading BOM per
+    // spec -- so an end-to-end check would report "no BOM" either way.
+    const parts: BlobPart[][] = [];
+    const RealBlob = globalThis.Blob;
+    vi.stubGlobal(
+      'Blob',
+      class extends RealBlob {
+        constructor(p: BlobPart[], o?: BlobPropertyBag) {
+          super(p, o);
+          parts.push(p);
+        }
+      },
+    );
+    vi.stubGlobal('URL', { ...URL, createObjectURL: () => 'blob:x', revokeObjectURL: () => {} });
+
+    downloadCsv('test.csv', 'Name\r\nNguyen');
+
+    expect(parts[0]?.[0]).toBe('\uFEFFName\r\nNguyen');
+    expect(String(parts[0]?.[0]).charCodeAt(0)).toBe(0xfeff);
+    vi.unstubAllGlobals();
   });
 });
